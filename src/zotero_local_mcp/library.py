@@ -1022,12 +1022,22 @@ class Library:
                 f"Use the dedicated tools for: {', '.join(bad)} (tags, collections, trash, citekeys)."
             )
         item = await self.z.item(key)
-        unknown = sorted(f for f in fields if f not in item["data"])
+        data = item["data"]
+        allowed = set(data)
+        if any(f not in allowed for f in fields):
+            # Zotero's local API leaves empty fields out of data (Extra on a fresh import),
+            # so the fields of the item type come from its template.
+            note = ""
+            try:
+                allowed |= set(await self.z.template(data.get("itemType"), data.get("linkMode")))
+            except ZoteroError as exc:
+                note = f" (The item type's field list could not be read: {exc})"
+        unknown = sorted(f for f in fields if f not in allowed)
         if unknown:
-            valid = sorted(f for f in item["data"] if f not in PROTECTED_FIELDS)
+            valid = sorted(f for f in allowed if f not in PROTECTED_FIELDS)
             raise ZoteroError(
-                f"Fields not valid for this {item['data'].get('itemType')}: {', '.join(unknown)}. "
-                f"Valid: {', '.join(valid)}"
+                f"Fields not valid for this {data.get('itemType')}: {', '.join(unknown)}. "
+                f"Valid: {', '.join(valid)}{note}"
             )
         return await self._run("update_fields", f"{key}: {', '.join(fields)}",
                                {key: lambda data: dict(fields)}, dry_run)

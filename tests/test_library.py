@@ -196,6 +196,22 @@ async def test_update_fields_guards(lib, fake):
     assert res["applied"] == 1 and fake.items["AAAA1111"]["date"] == "2025-12-01"
 
 
+async def test_update_fields_accepts_an_empty_field_that_zotero_leaves_out(lib, fake):
+    # Zotero's local API leaves empty fields out of data, e.g. Extra on a fresh import.
+    del fake.items["AAAA1111"]["extra"]
+    preview = await lib.update_fields("AAAA1111", {"extra": "cv-kind: journal_other"})
+    assert preview["dry_run"] is True and preview["would_change"] == 1
+    assert "extra" not in fake.items["AAAA1111"]
+    res = await lib.update_fields("AAAA1111", {"extra": "cv-kind: journal_other"}, dry_run=False)
+    assert res["applied"] == 1 and fake.items["AAAA1111"]["extra"] == "cv-kind: journal_other"
+    # a field that the item type does not have is still refused, and the list names the empty ones too
+    with pytest.raises(ZoteroError) as err:
+        await lib.update_fields("AAAA1111", {"ISBN": "x"})
+    assert "ISBN" in str(err.value) and "extra" in str(err.value).split("Valid:")[1]
+    await lib.undo(dry_run=False)
+    assert fake.items["AAAA1111"]["extra"] == ""
+
+
 # ---------------------------------------------------------------- collections, notes, trash
 
 async def test_collections_notes_trash(lib, fake):

@@ -252,8 +252,11 @@ class FakeZotero:
                 patch = {k: v for k, v in obj.items() if k not in ("key", "version")}
                 if rest == "items":
                     # Files and notes may get or lose a parent item (real Zotero accepts this).
+                    # A field of the item type is accepted even when the item has it empty
+                    # (Zotero leaves empty fields out of data).
                     child = cur.get("itemType") in ("note", "attachment")
-                    bad = [k for k in patch if k not in cur and k not in ("deleted", "citationKey")
+                    known = set(cur) | set(TEMPLATES.get(cur.get("itemType"), {}))
+                    bad = [k for k in patch if k not in known and k not in ("deleted", "citationKey")
                            and not (child and k == "parentItem")]
                     if bad:
                         failed[idx] = {"key": okey, "code": 400, "message": f"invalid field {bad}"}
