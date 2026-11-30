@@ -197,6 +197,21 @@ async def test_repair_by_title_search(librarian, fake):
     assert d["date"] == "2019-05" and d["pages"] == "1-8"
 
 
+async def test_repair_fills_empty_fields_that_zotero_leaves_out(librarian, fake):
+    # Zotero's local API leaves empty fields out of data (a fresh import has no Extra, DOI, ...).
+    for f in ("DOI", "publicationTitle", "abstractNote", "pages", "extra"):
+        fake.items["DDDD4444"].pop(f, None)
+    prev = await librarian.repair(["DDDD4444"])
+    ch = prev["changes"][0]
+    assert ch["DOI"]["after"] == "10.1016/j.rmed.2019.05.001"
+    assert ch["publicationTitle"]["after"] == "Respiratory Medicine"
+    assert "DOI" not in fake.items["DDDD4444"]  # a preview writes nothing
+    res = await librarian.repair(["DDDD4444"], dry_run=False)
+    d = fake.items["DDDD4444"]
+    assert res["applied"] == 1 and d["DOI"] == "10.1016/j.rmed.2019.05.001"
+    assert d["abstractNote"] == "We built a CDSS." and d["pages"] == "1-8"
+
+
 async def test_duplicates(librarian, fake):
     fake.items["AAAA1111"]["DOI"] = "10.1234/dup"
     fake.add_item(key="EEEE5555", title="Another record", DOI="https://doi.org/10.1234/DUP",

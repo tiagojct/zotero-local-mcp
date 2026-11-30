@@ -599,14 +599,24 @@ class Librarian:
             if k not in items:
                 skipped[k] = "not found"
 
+        # Zotero's local API leaves empty fields out of data (a fresh import has no Extra or DOI),
+        # so the fields that can be filled come from the item type's template.
+        type_fields: dict[str, set[str]] = {}
+        for t in {items[k].get("itemType") for k in records}:
+            try:
+                type_fields[t] = set(await self.z.template(t))
+            except ZoteroError:
+                type_fields[t] = set()
+
         def editor_for(rec: dict):
             def fn(data: dict) -> dict:
-                shape = {f: "" for f in data} | {"itemType": data["itemType"], "creators": []}
+                fields = set(data) | type_fields.get(data.get("itemType"), set())
+                shape = {f: "" for f in fields} | {"itemType": data["itemType"], "creators": []}
                 cand = record_to_zotero(rec, shape)
                 changes: dict[str, Any] = {}
                 for f in FILL_FIELDS:
                     new, cur = cand.get(f), data.get(f)
-                    if f not in data or not new:
+                    if f not in fields or not new:
                         continue
                     if not cur or (overwrite and cur != new):
                         changes[f] = new
