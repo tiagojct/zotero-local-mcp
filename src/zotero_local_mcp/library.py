@@ -450,8 +450,9 @@ class Library:
         )
 
     async def get_figure(self, key: str, label: str) -> dict:
-        """A figure or table of the item's PDF, cut out as a PNG in Literature/figures/ of the vault (in a
-        flat folder: the vault's attachment folder)."""
+        """A figure or table of the item's PDF, cut out as a PNG. In the folder layouts the image goes to
+        Literature/figures/ of the vault; in the flat layout it goes to the vault's attachment folder.
+        The returned "markdown" field is the link to paste into a note."""
         if not self.s.vault:
             raise ZoteroError("No Sub-Sub folder (ZOTERO_VAULT) is set, so there is nowhere to save the image.")
         item = await self.z.item(key)
