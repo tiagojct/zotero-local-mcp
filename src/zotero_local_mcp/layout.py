@@ -9,7 +9,8 @@
   folder is flat when it holds subsub-agent.md or subsub-tags.md and no Sub-Sub subfolder, and it is
   not the home folder. Subfolders win over the marker files.
 
-Same rules as Subsub (src/layout.ts); both read tests/fixtures/layout-names.json."""
+Same rules as Subsub (src/layout.ts). The name cases are in tests/fixtures/layout-names.json; Sub-Sub
+keeps an exact copy in test/fixtures/layout-names.json."""
 
 from __future__ import annotations
 
@@ -43,10 +44,16 @@ def _names(vault: Path) -> set[str]:
 
 
 def _is_home(vault: Path) -> bool:
+    """True when the folder is the home folder. When a path cannot be resolved, the absolute paths are
+    compared; when the home folder is not known, nothing is home."""
     try:
-        return Path(vault).resolve() == Path.home().resolve()
-    except OSError:
-        return os.path.abspath(vault) == os.path.abspath(Path.home())
+        home = Path.home()
+    except RuntimeError:
+        return False
+    try:
+        return Path(vault).resolve() == home.resolve()
+    except (OSError, RuntimeError):
+        return os.path.abspath(vault) == os.path.abspath(home)
 
 
 def has_flat_marker(vault: Path) -> bool:
@@ -89,11 +96,15 @@ def dir_path(vault: Path, name: str) -> Path:
     return vault / (name.lower() if style == "lower" else name)
 
 
-def _slug(text: str, limit: int) -> str:
+def _slug(text: str, limit: int, flat: bool = False) -> str:
+    """A name slug. flat=True turns every _ into - after the NFKD step (it makes _ from the full-width
+    and dashed low lines U+FF3F and U+FE4D), so a flat name has no underscore."""
     for g, w in GREEK.items():
         text = text.replace(g, w)
     text = re.sub("[ºª'’‘`]", "", text)
     text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).lower()
+    if flat:
+        text = text.replace("_", "-")
     lead = "_" if text.startswith("_") else ""
     text = re.sub(r"[^a-z0-9_]+", "-", text)
     text = re.sub(r"^[-_]+|[-_]+$", "", text)
@@ -106,7 +117,7 @@ def _slug(text: str, limit: int) -> str:
 
 def _flat_slug(text: str, limit: int) -> str:
     """The slug of a flat name: today's _slug, with _ also turned into - (before the slug is cut)."""
-    return _slug(text.replace("_", "-"), limit)
+    return _slug(text, limit, flat=True)
 
 
 def note_name(vault: Path, title: str) -> str:

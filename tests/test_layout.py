@@ -221,7 +221,7 @@ def flat_vault(tmp_path):
     return tmp_path
 
 
-@pytest.mark.parametrize("row", NAME_CASES, ids=lambda r: f"{r['style']}-{r['fn']}-{r['title']}")
+@pytest.mark.parametrize("row", NAME_CASES, ids=lambda r: f"{r['style']}-{r['fn']}-{r['title'][:40]}")
 def test_names_fixture(tmp_path, row):
     # The same file is read by Sub-Sub (test/fixtures/layout-names.json): both must give these names.
     vault = {"flat": flat_vault, "lower": lower_vault, "title": title_vault}[row["style"]](tmp_path)
@@ -259,7 +259,7 @@ def test_flat_detection(tmp_path):
     caps = tmp_path / "e"
     caps.mkdir()
     (caps / "SUBSUB-AGENT.md").write_text("x", encoding="utf-8")
-    assert layout_style(caps) != "flat"
+    assert layout_style(caps) == "title"
     assert not has_flat_marker(caps)
 
 
@@ -273,12 +273,35 @@ def test_flat_folder_named_sub_sub_stays_flat(tmp_path):
 def test_home_is_never_flat(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     (tmp_path / "subsub-agent.md").write_text("x", encoding="utf-8")
-    assert layout_style(tmp_path) != "flat"
+    assert layout_style(tmp_path) == "title"
     assert has_flat_marker(tmp_path)  # the marker is there; layout_style is what rules out home
     # A symlink to home is home too.
     link = tmp_path.parent / (tmp_path.name + "-link")
     link.symlink_to(tmp_path)
-    assert layout_style(link) != "flat"
+    assert layout_style(link) == "title"
+
+
+def test_home_check_survives_resolve_errors(tmp_path, monkeypatch):
+    other = tmp_path / "other"
+    other.mkdir()
+    flat_vault(other)
+
+    def broken(self, *a, **k):
+        raise RuntimeError("Symlink loop")
+
+    # resolve fails: the check falls back to the absolute paths, and the folder is not home.
+    monkeypatch.setattr(Path, "resolve", broken)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    assert layout_style(other) == "flat"
+    (tmp_path / "subsub-agent.md").write_text("x", encoding="utf-8")
+    assert layout_style(tmp_path) == "title"
+
+    # The home folder is not known: nothing to compare with.
+    def no_home():
+        raise RuntimeError("Could not determine home directory.")
+
+    monkeypatch.setattr(Path, "home", no_home)
+    assert layout_style(other) == "flat"
 
 
 def test_flat_paths(tmp_path):

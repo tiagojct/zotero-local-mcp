@@ -25,6 +25,9 @@
   {"style": "flat", "fn": "work", "title": "2026-12-04 Home spirometry and the interpretation of lung function in older adults with chronic obstructive pulmonary disease", "expected": "subsub-2026-12-04-home-spirometry-and-the-interpretation-of-lung-function-in-older"},
   {"style": "flat", "fn": "note", "title": "Home spirometry and the interpretation of lung function in older adults with chronic obstructive pulmonary disease", "expected": "home-spirometry-and-the-interpretation-of-lung-function-in-older-adults-with"},
   {"style": "flat", "fn": "note", "title": "2026-12-04 Home spirometry and the interpretation of lung function in older adults with chronic obstructive pulmonary disease", "expected": "2026-12-04-home-spirometry-and-the-interpretation-of-lung-function-in-older"},
+  {"style": "flat", "fn": "work", "title": "Zotero a＿b", "expected": "subsub-a-b"},
+  {"style": "flat", "fn": "note", "title": "a＿b", "expected": "a-b"},
+  {"style": "flat", "fn": "note", "title": "a﹍b", "expected": "a-b"},
   {"style": "lower", "fn": "note", "title": "2026-12-04 Home spirometry review", "expected": "2026-12-04_home-spirometry-review"},
   {"style": "lower", "fn": "work", "title": "Zotero tag review 32", "expected": "zotero-tag-review-32"},
   {"style": "title", "fn": "work", "title": "Zotero tag review 32", "expected": "Zotero tag review 32"}
