@@ -43,7 +43,7 @@ The library is reached only through Zotero's local API on `127.0.0.1:23119`: no 
 
 Group libraries are read-only. `list_libraries` lists the user's library ("user") and the groups in this Zotero ("group:<id>"). The read tools (find_items, get_item, get_fulltext, get_figure, standalone_items, library_overview, list_tags, list_collections, find_duplicates, check_retractions) take `library="group:<id>"`; their zotero:// links then point into the group. The write tools have no library argument, and the client refuses a write while a group is being read.
 
-`get_figure` cuts a figure or table out of an item's PDF and saves it as a PNG in `Literature/figures/` of the vault, for a note. The caption is the anchor ("Figure 2.", "Table 1:"): a figure is the graphics next to its caption, a table runs between its rules. When neither can be found, it takes the whole page and says so. It reads the PDF on this computer with pypdfium2 and changes nothing in the library.
+`get_figure` cuts a figure or table out of an item's PDF and saves it as a PNG in `Literature/figures/` of the vault, for a note. In the flat layout it saves the PNG in the attachment folder of the vault (see Layout styles). The caption is the anchor ("Figure 2.", "Table 1:"): a figure is the graphics next to its caption, a table runs between its rules. When neither can be found, it takes the whole page and says so. It reads the PDF on this computer with pypdfium2 and changes nothing in the library.
 
 `get_annotations` lists the highlights, underlines, notes and comments of an item's files in reading order, with the page label and a zotero://open-pdf link to each. Zotero 10's local API does not list annotations as children of a file, so the tool reads all annotations of the library and keeps those of the item.
 
@@ -69,9 +69,21 @@ Long calls (import_identifiers, repair_metadata, check_retractions, attach_oa_pd
 
 ## Layout styles
 
-The server reads the style from the folder names on disk. If the `ZOTERO_VAULT` folder holds `inbox`, `literature`, `syntheses`, `research` or `zotero` (exact lowercase names), the style is lowercase. Otherwise the style is TitleCase, and nothing changes.
+The server reads the style from the folder names on disk. There are three styles: TitleCase, lowercase and flat. If the `ZOTERO_VAULT` folder holds `inbox`, `literature`, `syntheses`, `research` or `zotero` (exact lowercase names), the style is lowercase. If it holds the same folders with TitleCase names, the style is TitleCase. If it holds none of these folders and holds `subsub-agent.md` or `subsub-tags.md` (exact names), the style is flat. Otherwise the style is TitleCase, and nothing changes.
 
 In the lowercase style the folders are `inbox/`, `literature/`, `syntheses/`, `research/` and `zotero/`. The notes have slug names: `inbox/zotero-import-queue.md`, `inbox/literature-alerts-YYYY-MM-DD.md`, `inbox/zotero-tag-review-NN.md`. The settings notes are `zotero/zotero-tags.md`, `zotero/zotero-agent.md` and `zotero/literature-alerts.md`. `ZOTERO_VOCAB` and `ZOTERO_ALERTS` still win.
+
+### Flat layout
+
+A flat folder has no Sub-Sub subfolders. The server puts every note in the root of `ZOTERO_VAULT`. Folders win: if the folder holds `subsub-agent.md` or `subsub-tags.md` and also one of the Sub-Sub folders (`Inbox`, `Literature`, `Syntheses`, `Research` or `Zotero`, in any case style), the style is TitleCase or lowercase. The home folder is never flat.
+
+Working files and settings files start with `subsub-`: `subsub-tags.md`, `subsub-agent.md`, `subsub-alerts.md`, `subsub-import-queue.md`, `subsub-tag-review-NN.md`, `subsub-alerts-YYYY-MM-DD.md` and the model test notes. All other notes have plain lowercase names with hyphens. A dated note is `YYYY-MM-DD-slug.md`.
+
+A note that the server writes in a flat folder gets these lines in its front matter: `type: note`, `subsub: <kind>` and `date: YYYY-MM-DD`. The kind is `tag-review`, `import-queue`, `alerts` or `model-test`.
+
+`write_tag_review` always writes to the root of a flat folder, with a `subsub-` name. If you give a path with folders, the server keeps only the file name.
+
+`get_figure` saves the PNG in the attachment folder of the vault. The folder is the value of `attachmentFolderPath` in `.obsidian/app.json`. It is the vault root when the file is missing, when the key is missing or when the value is empty, `/` or `./`. A value of `./sub` means `sub/` under the root. The Markdown link is a path relative to the root of the folder, because the notes are in the root.
 
 ## Configuration
 
@@ -79,9 +91,9 @@ Settings come from environment variables or from the file named by `ZOTERO_MCP_E
 
 | Variable | Use |
 |---|---|
-| `ZOTERO_VOCAB` | Vocabulary Markdown file. Tag writes are blocked without it. In the lowercase layout the default is `<vault>/zotero/zotero-tags.md`. |
-| `ZOTERO_VAULT` | The Sub-Sub folder in your vault: import queue (`Inbox/Zotero import queue.md`) and alert notes. See Layout styles. |
-| `ZOTERO_ALERTS` | Saved searches (default `<vault>/Systems/Literature alerts.md`; in the lowercase layout `<vault>/zotero/literature-alerts.md`). |
+| `ZOTERO_VOCAB` | Vocabulary Markdown file. Tag writes are blocked without it. In the lowercase layout the default is `<vault>/zotero/zotero-tags.md`. In the flat layout it is `<vault>/subsub-tags.md`. |
+| `ZOTERO_VAULT` | The Sub-Sub folder in your vault: import queue (`Inbox/Zotero import queue.md`, in the flat layout `subsub-import-queue.md`) and alert notes. See Layout styles. |
+| `ZOTERO_ALERTS` | Saved searches (default `<vault>/Systems/Literature alerts.md`; in the lowercase layout `<vault>/zotero/literature-alerts.md`; in the flat layout `<vault>/subsub-alerts.md`). |
 | `ZOTERO_CONTACT_EMAIL` | Required by Unpaywall; sent to Crossref, OpenAlex and NCBI for polite use. |
 | `NCBI_API_KEY`, `OPENALEX_API_KEY` | Optional higher rate limits. |
 | `BRAVE_API_KEY` | Optional: web_search through the Brave Search API. Without it web_search says it is not set up. |
