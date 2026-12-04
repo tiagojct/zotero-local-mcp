@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
+from pathlib import Path
 
 import pytest
 
 from zotero_local_mcp.config import Settings
-from zotero_local_mcp.layout import dir_path, layout_style, note_name
+from zotero_local_mcp.layout import (
+    dir_path, flat_props, has_flat_marker, layout_style, note_name, note_path, settings_path, work_name,
+)
 from zotero_local_mcp.review import expand
 
 
@@ -207,3 +211,106 @@ def test_settings_path_follows_mixed_zotero_name(tmp_path):
     (tmp_path / "inbox").mkdir()
     (tmp_path / "Zotero").mkdir()
     assert settings_path(tmp_path, "tags") == tmp_path / "Zotero" / "zotero-tags.md"
+
+
+NAME_CASES = json.loads((Path(__file__).parent / "fixtures" / "layout-names.json").read_text(encoding="utf-8"))
+
+
+def flat_vault(tmp_path):
+    (tmp_path / "subsub-agent.md").write_text("x", encoding="utf-8")
+    return tmp_path
+
+
+@pytest.mark.parametrize("row", NAME_CASES, ids=lambda r: f"{r['style']}-{r['fn']}-{r['title']}")
+def test_names_fixture(tmp_path, row):
+    # The same file is read by Sub-Sub (test/fixtures/layout-names.json): both must give these names.
+    vault = {"flat": flat_vault, "lower": lower_vault, "title": title_vault}[row["style"]](tmp_path)
+    assert layout_style(vault) == row["style"]
+    fn = {"note": note_name, "work": work_name}[row["fn"]]
+    assert fn(vault, row["title"]) == row["expected"]
+
+
+def test_flat_detection(tmp_path):
+    only_tags = tmp_path / "a"
+    only_tags.mkdir()
+    (only_tags / "subsub-tags.md").write_text("x", encoding="utf-8")
+    assert layout_style(only_tags) == "flat"
+    assert has_flat_marker(only_tags)
+
+    mixed = tmp_path / "b"
+    (mixed / "Inbox").mkdir(parents=True)
+    (mixed / "subsub-agent.md").write_text("x", encoding="utf-8")
+    assert layout_style(mixed) == "title"  # folders win
+    assert has_flat_marker(mixed)
+
+    mixed_lower = tmp_path / "c"
+    (mixed_lower / "inbox").mkdir(parents=True)
+    (mixed_lower / "subsub-tags.md").write_text("x", encoding="utf-8")
+    assert layout_style(mixed_lower) == "lower"
+    assert has_flat_marker(mixed_lower)
+
+    empty = tmp_path / "d"
+    empty.mkdir()
+    assert layout_style(empty) == "title"
+    assert not has_flat_marker(empty)
+    assert not has_flat_marker(tmp_path / "missing")
+
+    # The exact name decides: on a case-insensitive disk Path.exists finds subsub-agent.md for this one.
+    caps = tmp_path / "e"
+    caps.mkdir()
+    (caps / "SUBSUB-AGENT.md").write_text("x", encoding="utf-8")
+    assert layout_style(caps) != "flat"
+    assert not has_flat_marker(caps)
+
+
+def test_flat_folder_named_sub_sub_stays_flat(tmp_path):
+    root = tmp_path / "sub-sub"
+    root.mkdir()
+    (root / "subsub-tags.md").write_text("x", encoding="utf-8")
+    assert layout_style(root) == "flat"
+
+
+def test_home_is_never_flat(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    (tmp_path / "subsub-agent.md").write_text("x", encoding="utf-8")
+    assert layout_style(tmp_path) != "flat"
+    assert has_flat_marker(tmp_path)  # the marker is there; layout_style is what rules out home
+    # A symlink to home is home too.
+    link = tmp_path.parent / (tmp_path.name + "-link")
+    link.symlink_to(tmp_path)
+    assert layout_style(link) != "flat"
+
+
+def test_flat_paths(tmp_path):
+    flat = tmp_path / "flat"
+    flat.mkdir()
+    v = flat_vault(flat)
+    assert layout_style(v) == "flat"
+    assert note_path(v, "Inbox", "Zotero import queue") == v / "subsub-import-queue.md"
+    assert note_path(v, "Zotero", "Zotero tags") == v / "subsub-tags.md"
+    assert note_path(v, "Research", "2026-12-04 Review") == v / "2026-12-04-review.md"
+    assert note_path(v, "Literature", "smith2021") == v / "smith2021.md"
+    assert note_path(v, "Syntheses", "Spirometry in COPD") == v / "spirometry-in-copd.md"
+    assert note_path(v, "Inbox", "Copy request x", ext=".ris") == v / "subsub-copy-request-x.ris"
+    for name in ("Inbox", "Literature", "Syntheses", "Research", "Zotero", "Systems"):
+        assert dir_path(v, name) == v
+    assert settings_path(v, "tags") == v / "subsub-tags.md"
+    assert settings_path(v, "rules") == v / "subsub-agent.md"
+    assert settings_path(v, "alerts") == v / "subsub-alerts.md"
+    assert flat_props(v, "tag-review", "2026-12-04") == "type: note\nsubsub: tag-review\ndate: 2026-12-04\n"
+
+    low = tmp_path / "low"
+    low.mkdir()
+    lo = lower_vault(low)
+    assert flat_props(lo, "tag-review", "2026-12-04") == ""
+    assert note_path(lo, "Inbox", "Zotero import queue") == lo / "inbox" / "zotero-import-queue.md"
+    assert note_path(lo, "Research", "2026-12-04 Review") == lo / "research" / "2026-12-04_review.md"
+    assert settings_path(lo, "tags") == lo / "zotero" / "zotero-tags.md"
+
+    tit = tmp_path / "tit"
+    tit.mkdir()
+    ti = title_vault(tit)
+    assert flat_props(ti, "tag-review", "2026-12-04") == ""
+    assert note_path(ti, "Inbox", "Zotero import queue") == ti / "Inbox" / "Zotero import queue.md"
+    assert note_path(ti, "Zotero", "Zotero tags", ext=".txt") == ti / "Zotero" / "Zotero tags.txt"
+    assert settings_path(ti, "tags") is None
