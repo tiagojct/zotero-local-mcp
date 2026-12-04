@@ -812,15 +812,16 @@ class Library:
             raise ZoteroError("write_tag_review needs the vault (ZOTERO_VAULT).")
         vault = self.s.vault.resolve()
         p = Path(path).expanduser()
-        if not p.is_absolute():
-            stem = p.name[:-3] if p.suffix == ".md" else p.name
-            if layout_style(vault) == "flat":
-                # A flat folder has no subfolders: a path with folders keeps only its file name. A name
-                # that already has the subsub- prefix (subsub-tag-review-33) does not get it twice.
-                if stem.lower().startswith("subsub-"):
-                    stem = stem[len("subsub-"):]
-                p = note_path(vault, "Inbox", stem)
-            elif len(p.parts) == 1:
+        stem = p.name[:-3] if p.suffix == ".md" else p.name
+        if layout_style(vault) == "flat" and (not p.is_absolute() or vault in p.resolve().parents):
+            # A flat folder has no subfolders, and Sub-Sub never writes into the user's own: a path
+            # with folders, relative or absolute in the vault, keeps only its file name.
+            p = note_path(vault, "Inbox", stem)
+            if p.stem == "subsub":
+                raise ZoteroError(f"'{path}' has no name after the subsub- prefix. Give the note a name, "
+                                  "e.g. \"Zotero tag review 32\".")
+        elif not p.is_absolute():
+            if len(p.parts) == 1:
                 p = dir_path(vault, "Inbox") / f"{note_name(vault, stem)}.md"
             else:
                 # A path with folders: the folder follows the layout and the file name follows the naming rule.

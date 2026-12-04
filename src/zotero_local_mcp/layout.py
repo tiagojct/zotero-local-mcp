@@ -32,6 +32,8 @@ FLAT_MARKERS = (SETTINGS_FLAT["rules"], SETTINGS_FLAT["tags"])
 # Folders whose notes are working files in a flat folder (subsub- names); the rest are notes.
 WORK_DIRS = ("Inbox", "Zotero")
 WORK_PREFIX = re.compile(r"(?:zotero|literature|sub-sub)\s+", re.I)  # matched at the start only
+# A title that is already a flat name (subsub-tag-review-05) keeps one prefix; "subsub" alone is the prefix only.
+FLAT_PREFIX = re.compile(r"subsub(?:-+|$)", re.I)  # matched at the start only
 DATED = re.compile(r"(\d{4}-\d{2}-\d{2})(?:[\s_-]+(.+))?", re.S)
 
 
@@ -139,7 +141,9 @@ def note_name(vault: Path, title: str) -> str:
 def work_name(vault: Path, title: str) -> str:
     """The name (no extension) of a working file (tag review, import queue, alerts, requests). Flat
     style: subsub-<date->?<slug>. One leading word Zotero, Literature or Sub-Sub is dropped from the
-    title (after a leading date), because the subsub- prefix replaces it. Other styles: as note_name."""
+    title (after a leading date), because the subsub- prefix replaces it. A title that already starts
+    with subsub- (any case) keeps one prefix; "subsub" or "subsub-" alone gives "subsub". Other
+    styles: as note_name."""
     if layout_style(vault) != "flat":
         return note_name(vault, title)
     date = ""
@@ -147,6 +151,9 @@ def work_name(vault: Path, title: str) -> str:
     m = DATED.fullmatch(title)
     if m:
         date, rest = m.group(1), m.group(2) or ""
+    flat = FLAT_PREFIX.match(rest)
+    if flat:
+        rest = rest[flat.end():]
     prefix = WORK_PREFIX.match(rest)
     if prefix:
         rest = rest[prefix.end():]

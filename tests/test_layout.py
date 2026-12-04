@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from zotero_local_mcp.client import ZoteroError
 from zotero_local_mcp.config import Settings
 from zotero_local_mcp.layout import (
     dir_path, flat_props, has_flat_marker, layout_style, note_name, note_path, settings_path, work_name,
@@ -377,6 +378,16 @@ async def test_flat_tag_review_note(lib, tmp_path):
     # Notes are never overwritten.
     with pytest.raises(Exception, match="already exists"):
         await lib.write_tag_review("Zotero tag review 03", rows)
+    # An absolute path into a subfolder of a flat vault keeps only the file name: Sub-Sub never
+    # writes into the user's subfolders.
+    (v / "Projects").mkdir()
+    res = await lib.write_tag_review(str(v / "Projects" / "Review six.md"), rows)
+    assert res["path"] == "subsub-review-six.md" and list((v / "Projects").iterdir()) == []
+    # A name that is only the prefix has no name left.
+    for empty in ("subsub", "subsub-", "SubSub-.md"):
+        with pytest.raises(ZoteroError, match="no name"):
+            await lib.write_tag_review(empty, rows)
+    assert not (v / "subsub.md").exists()
 
     (tmp_path / "title").mkdir()
     t = title_vault(tmp_path / "title")

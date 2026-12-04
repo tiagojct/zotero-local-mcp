@@ -28,6 +28,8 @@
   {"style": "flat", "fn": "work", "title": "Zotero a＿b", "expected": "subsub-a-b"},
   {"style": "flat", "fn": "note", "title": "a＿b", "expected": "a-b"},
   {"style": "flat", "fn": "note", "title": "a﹍b", "expected": "a-b"},
+  {"style": "flat", "fn": "work", "title": "subsub-tag-review-05", "expected": "subsub-tag-review-05"},
+  {"style": "flat", "fn": "work", "title": "SubSub-Import queue", "expected": "subsub-import-queue"},
   {"style": "lower", "fn": "note", "title": "2026-12-04 Home spirometry review", "expected": "2026-12-04_home-spirometry-review"},
   {"style": "lower", "fn": "work", "title": "Zotero tag review 32", "expected": "zotero-tag-review-32"},
   {"style": "title", "fn": "work", "title": "Zotero tag review 32", "expected": "Zotero tag review 32"}
