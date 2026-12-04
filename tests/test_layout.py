@@ -337,3 +337,164 @@ def test_flat_paths(tmp_path):
     assert note_path(ti, "Inbox", "Zotero import queue") == ti / "Inbox" / "Zotero import queue.md"
     assert note_path(ti, "Zotero", "Zotero tags", ext=".txt") == ti / "Zotero" / "Zotero tags.txt"
     assert settings_path(ti, "tags") is None
+
+
+# ---------------------------------------------------------------- server callers in a flat folder
+
+def test_flat_queue_and_review_paths(tmp_path):
+    v = flat_vault(tmp_path)
+    assert Settings(vault=v).queue_path == v / "subsub-import-queue.md"
+    note = v / "subsub-tag-review-03.md"
+    note.write_text("x", encoding="utf-8")
+    notes, missing = expand(["3"], v)
+    assert notes == [note] and missing == []
+    notes, missing = expand(["4"], v)
+    assert notes == [] and missing == ["subsub-tag-review-04.md"]
+
+
+def front_matter(text: str) -> list[str]:
+    assert text.startswith("---\n")
+    return text[4:text.index("\n---\n", 4)].splitlines()
+
+
+async def test_flat_tag_review_note(lib, tmp_path):
+    today = dt.date.today().isoformat()
+    rows = [{"key": "AAAA1111", "tags": ["topic/spirometry"]}]
+    (tmp_path / "flat").mkdir()
+    v = flat_vault(tmp_path / "flat")
+    lib.s = type(lib.s)(**{**lib.s.__dict__, "vault": v})
+    res = await lib.write_tag_review("Zotero tag review 03", rows)
+    assert res["path"] == "subsub-tag-review-03.md"
+    fm = front_matter((v / "subsub-tag-review-03.md").read_text(encoding="utf-8"))
+    assert fm[0] == f"created: {today}"
+    assert {"type: note", "subsub: tag-review", f"date: {today}"} <= set(fm)
+    # A path with folders keeps only the file name: a flat folder has no subfolders.
+    res = await lib.write_tag_review("Inbox/Zotero tag review 04", rows)
+    assert res["path"] == "subsub-tag-review-04.md" and not (v / "Inbox").exists()
+    # A name that already has the flat prefix does not get it twice.
+    res = await lib.write_tag_review("subsub-tag-review-05.md", rows)
+    assert res["path"] == "subsub-tag-review-05.md"
+    # Notes are never overwritten.
+    with pytest.raises(Exception, match="already exists"):
+        await lib.write_tag_review("Zotero tag review 03", rows)
+
+    (tmp_path / "title").mkdir()
+    t = title_vault(tmp_path / "title")
+    lib.s = type(lib.s)(**{**lib.s.__dict__, "vault": t})
+    res = await lib.write_tag_review("Zotero tag review 03", rows)
+    assert res["path"] == "Inbox/Zotero tag review 03.md"
+    text = (t / "Inbox" / "Zotero tag review 03.md").read_text(encoding="utf-8")
+    assert "subsub:" not in text and "type:" not in text and f"created: {today}" in text
+
+
+async def test_flat_alerts_note(fake, lib, tmp_path):
+    from dataclasses import replace
+
+    from fake_external import FakeExternal
+    from zotero_local_mcp import alerts
+    from zotero_local_mcp.external import External
+    from zotero_local_mcp.library import Library
+    from zotero_local_mcp.scholar import ReadOnlyZotero
+
+    v = tmp_path / "flat"
+    v.mkdir()
+    flat_vault(v)
+    (v / "subsub-alerts.md").write_text("---\ndays: 7\n---\n## PubMed\n\n- `FeNO` FeNO in asthma\n", encoding="utf-8")
+    s = lib.s
+    settings = Settings(api_url=s.api_url, vocab_path=s.vocab_path, marker=s.marker, state_dir=tmp_path / "st1",
+                        auth_timeout=5, email="test@example.org", vault=v, alerts_config=v / "subsub-alerts.md")
+    ext = External(email="test@example.org", transport=FakeExternal().transport())
+    ro = Library(settings, ReadOnlyZotero(settings.api_url, settings.state_dir, 5, transport=fake.transport()))
+    day = dt.date(2026, 9, 28)
+    res = await alerts.run(settings, today=day, ext=ext, lib=ro)
+    note = v / "subsub-alerts-2026-09-28.md"
+    assert res["note"] == str(note)
+    text = note.read_text(encoding="utf-8")
+    fm = front_matter(text)
+    assert fm[0] == "created: 2026-09-28"
+    assert {"type: note", "subsub: alerts", "date: 2026-09-28"} <= set(fm)
+    assert "[[subsub-alerts]]" in text and "from subsub-alerts-2026-09-28.md" in text
+    # A second run the same day (fresh state, so the works are new again) gets a numbered name.
+    res2 = await alerts.run(replace(settings, state_dir=tmp_path / "st2"), today=day, ext=ext, lib=ro)
+    assert res2["note"] == str(v / "subsub-alerts-2026-09-28-2.md")
+    assert "subsub: alerts" in (v / "subsub-alerts-2026-09-28-2.md").read_text(encoding="utf-8")
+
+
+async def test_flat_import_queue_header(fake, lib, tmp_path):
+    from fake_external import FakeExternal
+    from zotero_local_mcp.external import External
+    from zotero_local_mcp.library import Library
+    from zotero_local_mcp.scholar import NoteOnlyZotero, Scholar
+
+    today = dt.date.today().isoformat()
+    for style in ("flat", "title"):
+        v = tmp_path / style
+        v.mkdir()
+        flat_vault(v) if style == "flat" else title_vault(v)
+        s = lib.s
+        settings = Settings(api_url=s.api_url, vocab_path=s.vocab_path, marker=s.marker,
+                            state_dir=tmp_path / f"st-{style}", auth_timeout=5, email="test@example.org", vault=v)
+        ext = External(email="test@example.org", transport=FakeExternal().transport())
+        ro = NoteOnlyZotero(settings.api_url, settings.state_dir, 5, transport=fake.transport())
+        sch = Scholar(settings, ext, Library(settings, ro))
+        res = await sch.queue_imports([{"identifier": "pmid:39000002", "label": "x"}])
+        assert res["added"] == ["pmid:39000002"]
+        text = settings.queue_path.read_text(encoding="utf-8")
+        if style == "flat":
+            assert settings.queue_path == v / "subsub-import-queue.md"
+            assert front_matter(text) == ["type: note", "subsub: import-queue", f"date: {today}"]
+            assert "Import queue for the Zotero librarian." in text and "- [ ] pmid:39000002" in text
+            # A second call adds lines; the front matter stays as it is.
+            await sch.queue_imports([{"identifier": "pmid:39000001"}])
+            assert settings.queue_path.read_text(encoding="utf-8").count("subsub: import-queue") == 1
+        else:
+            assert settings.queue_path == v / "Inbox" / "Zotero import queue.md"
+            assert text.startswith("Import queue for the Zotero librarian.")
+
+
+async def test_flat_bakeoff_notes(lib, tmp_path):
+    from zotero_local_mcp import bakeoff as bk
+    v = tmp_path / "flat"
+    v.mkdir()
+    flat_vault(v)
+    lib.s = type(lib.s)(**{**lib.s.__dict__, "vault": v, "state_dir": tmp_path / "st"})
+    b = bk.Bakeoff(lib)
+    res = await b.make_sample(n=2)
+    ref = v / "subsub-model-test-reference.md"
+    assert res["reference_note"] == str(ref)
+    text = ref.read_text(encoding="utf-8")
+    assert "[[subsub-tags]]" in text
+    assert {"type: note", "subsub: model-test", f"date: {dt.date.today().isoformat()}"} <= set(front_matter(text))
+    keys = list(bk.parse_reference(text))
+    ref.write_text("\n".join(ln.rstrip().rstrip("|").rstrip() + " topic/asthma |" if ln.startswith(f"| {keys[0]} |")
+                             else ln for ln in text.splitlines()), encoding="utf-8")
+    b.submit("opencode-go/model-a", [{"key": keys[0], "tags": ["topic/asthma"]}])
+    out = b.score()
+    assert out["note"] == str(v / "subsub-model-test-results.md")
+    results = (v / "subsub-model-test-results.md").read_text(encoding="utf-8")
+    assert "[[subsub-model-test-reference]]" in results and "subsub: model-test" in results
+
+
+@pytest.mark.parametrize("value, expected", [
+    (None, ""),            # no app.json
+    ("bad json", ""),      # unreadable
+    ({}, ""),              # no attachmentFolderPath
+    ({"attachmentFolderPath": ""}, ""),
+    ({"attachmentFolderPath": "/"}, ""),
+    ({"attachmentFolderPath": "./"}, ""),
+    ({"attachmentFolderPath": "./assets"}, "assets"),  # next to the note, and notes are in the root
+    ({"attachmentFolderPath": "Attachments"}, "Attachments"),
+    ({"attachmentFolderPath": "/Files/img/"}, "Files/img"),
+    ({"attachmentFolderPath": "../outside"}, ""),
+    ({"attachmentFolderPath": "a/../../outside"}, ""),
+    ({"attachmentFolderPath": 3}, ""),
+])
+def test_attachment_dir(tmp_path, value, expected):
+    from zotero_local_mcp.attachments import attachment_dir
+    v = tmp_path / "vault"
+    v.mkdir()
+    if value is not None:
+        (v / ".obsidian").mkdir()
+        raw = value if isinstance(value, str) else json.dumps(value)
+        (v / ".obsidian" / "app.json").write_text(raw, encoding="utf-8")
+    assert attachment_dir(v) == (v / expected if expected else v)

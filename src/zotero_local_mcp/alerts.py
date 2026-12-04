@@ -1,9 +1,9 @@
 """Weekly literature alerts. Run with: zotero-alerts
 
 Reads saved searches from a vault note (ZOTERO_ALERTS, default
-Systems/Literature alerts.md), finds works from the last N days in PubMed and
+Systems/Literature alerts.md; subsub-alerts.md in a flat folder), finds works from the last N days in PubMed and
 OpenAlex, drops works already in the library or already reported, and writes
-Inbox/Literature alerts YYYY-MM-DD.md with tick boxes. No AI model is used.
+Inbox/Literature alerts YYYY-MM-DD.md (subsub-alerts-YYYY-MM-DD.md in a flat folder) with tick boxes. No AI model is used.
 The librarian's import_queue tool imports the ticked lines.
 
 Optional front-matter keys include_terms and exclude_terms (comma-separated) add a
@@ -22,7 +22,7 @@ from pathlib import Path
 from .client import ZoteroError
 from .config import Settings
 from .external import External, ExternalError
-from .layout import dir_path, layout_style, note_name
+from .layout import flat_props, layout_style, note_path, work_name
 from .library import Library
 from .records import LibraryIndex
 from .scholar import ReadOnlyZotero, short_authors
@@ -149,17 +149,18 @@ async def run(settings: Settings, today: dt.date | None = None, ext: External | 
         sections.append(f"## {EXCLUDED_HEADING}\n\n" + "\n".join(excluded))
     note = None
     if sections or warnings:
-        inbox = dir_path(settings.vault, "Inbox")
+        first = note_path(settings.vault, "Inbox", f"Literature alerts {today.isoformat()}")
+        inbox, name = first.parent, first.stem
         inbox.mkdir(parents=True, exist_ok=True)
-        name = note_name(settings.vault, f"Literature alerts {today.isoformat()}")
-        note = inbox / f"{name}.md"
+        note = first
         n = 2
         while note.exists():
             note = inbox / f"{name} ({n}).md" if layout_style(settings.vault) == "title" else inbox / f"{name}-{n}.md"
             n += 1
-        alerts_link = note_name(settings.vault, "Literature alerts")
+        alerts_link = work_name(settings.vault, "Literature alerts")
         rel = note.relative_to(settings.vault)
-        head = (f"---\ncreated: {today.isoformat()}\n---\n"
+        props = flat_props(settings.vault, "alerts", today.isoformat())
+        head = (f"---\ncreated: {today.isoformat()}\n{props}---\n"
                 f"New works from the saved searches in [[{alerts_link}]], published in the last "
                 f"{opts['days']} days and not in the library. Tick what you want, then ask the librarian: "
                 f"\"Import the ticked items from {rel}\".\n")

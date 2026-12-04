@@ -4,7 +4,7 @@
     zotero-review apply NOTE... [--yes]  apply the notes, one after the other
 
 NOTE is a number or a range of review note numbers (13, 13-31: "Inbox/Zotero
-tag review NN.md"), a path in the vault, or a pattern in quotes ("Inbox/*.md"). Notes that were already applied (they
+tag review NN.md", or subsub-tag-review-NN.md in a flat folder), a path in the vault, or a pattern in quotes ("Inbox/*.md"). Notes that were already applied (they
 have an "Applied" line) are left out unless --again is given. apply shows the
 preview first and asks before it writes, unless --yes. Every write is journaled:
 undo it in Sub-Sub (librarian mode: history, then undo).
@@ -24,7 +24,7 @@ from pathlib import Path
 
 from .client import ZoteroError
 from .config import Settings
-from .layout import dir_path, note_name
+from .layout import note_path
 from .library import Library
 
 
@@ -43,7 +43,7 @@ def expand(args: list[str], vault: Path | None) -> tuple[list[Path], list[str]]:
         if m and vault is not None:
             lo, hi = int(m.group(1)), int(m.group(2) or m.group(1))
             for n in range(lo, hi + 1):
-                cands = [dir_path(vault, "Inbox") / f"{note_name(vault, f'Zotero tag review {x}')}.md"
+                cands = [note_path(vault, "Inbox", f"Zotero tag review {x}")
                          for x in dict.fromkeys((f"{n:02d}", str(n)))]
                 hit = next((c for c in cands if c.exists()), None)
                 if hit:

@@ -84,3 +84,19 @@ async def test_a_missing_folder_stops_set_citekeys(lib, fake, tmp_path):
     with pytest.raises(ZoteroError, match="cannot be read"):
         await lib.set_citekeys(keys=["DDDD4444"], force=True, dry_run=False)
     assert fake.items["DDDD4444"]["extra"] == "Citation Key: oldkey"
+
+
+def test_flat_folder_reads_only_the_root_for_literature_keys(tmp_path):
+    # A flat folder is often a whole Obsidian vault: literature notes are in the root, and the
+    # subfolders hold the user's own material. Hidden folders (.obsidian, .trash) are never read.
+    vault = tmp_path / "vault"
+    write(vault, "subsub-agent.md", "x")
+    write(vault, "smith2020.md", "---\ntype: literature\ncitekey: smith2020\n---\n")
+    write(vault, "renamed.md", '---\ncitekey: "2021"\n---\nSee [@doe2019].')
+    write(vault, "Archive/lee2019.md", "As [[kim2017]] shows.")
+    write(vault, ".obsidian/no2020.md")
+    write(vault, ".trash/old2018.md")
+    assert literature_keys(vault) == {"subsub-agent", "smith2020", "renamed", "2021"}
+    # Citations are still read in every note of the folder, subfolders too.
+    assert {"doe2019", "kim2017"} <= used_in_vault(vault) and "lee2019" not in literature_keys(vault)
+    assert "no2020" not in used_in_vault(vault) and "old2018" not in used_in_vault(vault)

@@ -27,11 +27,12 @@ from urllib.request import url2pathname
 import markdown as md
 
 from . import figures
+from .attachments import attachment_dir
 from .citekey import base_key, current_key, first_creator_name, unique_key, with_key, year_of
 from .client import LocalZotero, ZoteroError, current_library, link_scope
 from .config import Settings
 from .journal import Journal
-from .layout import LOWER_DIRS, dir_path, note_name
+from .layout import LOWER_DIRS, dir_path, flat_props, layout_style, note_name, note_path
 from .vaultkeys import taken_in_vault, used_in_vault
 from .vocab import VocabularyStore, facet_of
 
@@ -449,7 +450,8 @@ class Library:
         )
 
     async def get_figure(self, key: str, label: str) -> dict:
-        """A figure or table of the item's PDF, cut out as a PNG in Literature/figures/ of the vault."""
+        """A figure or table of the item's PDF, cut out as a PNG in Literature/figures/ of the vault (in a
+        flat folder: the vault's attachment folder)."""
         if not self.s.vault:
             raise ZoteroError("No Sub-Sub folder (ZOTERO_VAULT) is set, so there is nowhere to save the image.")
         item = await self.z.item(key)
@@ -468,13 +470,19 @@ class Library:
             raise ZoteroError("The PDF is not on this computer yet. Open it once in Zotero so that it downloads, then try again.")
         kind, number = figures.parse_label(label)
         name = re.sub(r"[^\w-]+", "-", current_key(owner["data"]) or owner["key"]).strip("-")
-        rel = f"Literature/figures/{name}-{kind}-{number}.png"
+        file = f"{name}-{kind}-{number}.png"
+        if layout_style(self.s.vault) == "flat":
+            # The vault's attachment folder; the note is in the root, so the link is the path from the root.
+            rel = (attachment_dir(self.s.vault) / file).relative_to(self.s.vault).as_posix()
+            link = rel.replace(" ", "%20")  # a Markdown link stops at a space
+        else:
+            rel = f"Literature/figures/{file}"
+            link = f"figures/{file}"  # from a note in Literature/, the image is in figures/
         out = await asyncio.to_thread(figures.extract, path, label, self.s.vault / rel)
         alt = re.sub(r"[\[\]\n]+", " ", out["caption"])[:150]
         return {
             "key": owner["key"], "attachment": att["key"], "label": label, "image": rel, **out,
-            # From a note in Literature/, the image is in figures/.
-            "markdown": f"![{alt}](figures/{rel.rsplit('/', 1)[1]})",
+            "markdown": f"![{alt}]({link})",
             "pdf_link": f"zotero://open-pdf/{link_scope()}/items/{att['key']}?page={out['page']}",
         }
 
@@ -806,7 +814,13 @@ class Library:
         p = Path(path).expanduser()
         if not p.is_absolute():
             stem = p.name[:-3] if p.suffix == ".md" else p.name
-            if len(p.parts) == 1:
+            if layout_style(vault) == "flat":
+                # A flat folder has no subfolders: a path with folders keeps only its file name. A name
+                # that already has the subsub- prefix (subsub-tag-review-33) does not get it twice.
+                if stem.lower().startswith("subsub-"):
+                    stem = stem[len("subsub-"):]
+                p = note_path(vault, "Inbox", stem)
+            elif len(p.parts) == 1:
                 p = dir_path(vault, "Inbox") / f"{note_name(vault, stem)}.md"
             else:
                 # A path with folders: the folder follows the layout and the file name follows the naming rule.
@@ -855,9 +869,10 @@ class Library:
             lines.append("| " + " | ".join([key, current_key(d) or "", review_cell(item), review_cell(", ".join(cur)),
                                               ", ".join(tags), review_cell(reason)]) + " |")
         name = p.stem
+        today = dt.date.today().isoformat()
         text = (
-            f"---\ncreated: {dt.date.today().isoformat()}\nproposed-by: {proposed_by}\n"
-            f"items: {len(clean)}\n---\n\n# {name}\n\n"
+            f"---\ncreated: {today}\nproposed-by: {proposed_by}\n"
+            f"items: {len(clean)}\n{flat_props(vault, 'tag-review', today)}---\n\n# {name}\n\n"
             + (intro.strip() + "\n\n" if intro.strip() else "")
             + "For each row, Proposed tags becomes the item's complete set of topic/, method/ and type/ "
               "tags. Status tags and tags without a facet stay.\n\n"

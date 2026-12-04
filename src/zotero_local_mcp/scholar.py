@@ -20,6 +20,7 @@ from .citekey import current_key
 from .client import LocalZotero, ZoteroError
 from .config import Settings
 from .external import External, ExternalError, parse_jats
+from .layout import flat_props
 from .library import Library, label, truncate
 from .records import DOI_RE, LibraryIndex, csl_to_ris, detect, fingerprint, label_of, norm_doi, rec_to_csl, zotero_to_csl
 from .screening import EXCLUDE, NO_TERMS, PASS, parse_terms, prescreen
@@ -31,6 +32,13 @@ QUEUE_HEADER = (
     "Import queue for the Zotero librarian. Tick the lines to import, then ask the librarian: "
     "\"Import the ticked items from the queue.\"\n\n"
 )
+
+
+def queue_header(vault: Path, today: str) -> str:
+    """The text of a new queue file. In a flat folder it starts with a front matter block (type,
+    subsub, date); in the other layouts it is QUEUE_HEADER as it is."""
+    props = flat_props(vault, "import-queue", today)
+    return f"---\n{props}---\n{QUEUE_HEADER}" if props else QUEUE_HEADER
 
 
 class ReadOnlyZotero(LocalZotero):
@@ -635,10 +643,10 @@ class Scholar:
         if qpath is None:
             raise ZoteroError("Set ZOTERO_VAULT so the import queue note can be written.")
         qpath.parent.mkdir(parents=True, exist_ok=True)
-        existing = qpath.read_text(encoding="utf-8") if qpath.exists() else QUEUE_HEADER
+        today = dt.date.today().isoformat()
+        existing = qpath.read_text(encoding="utf-8") if qpath.exists() else queue_header(self.s.vault, today)
         index = await self.index()
         added, skipped = [], {}
-        today = dt.date.today().isoformat()
         from .manage import ids_in_line
         queued = set()
         for ln in existing.splitlines():

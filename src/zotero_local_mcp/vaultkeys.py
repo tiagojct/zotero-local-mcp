@@ -16,7 +16,7 @@ import unicodedata
 from pathlib import Path
 
 from .client import ZoteroError
-from .layout import dir_path
+from .layout import dir_path, layout_style
 
 WIKILINK = re.compile(r"\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]")
 # [\w] is letters, digits and "_" (Unicode), as [\p{L}\p{N}_] in JavaScript.
@@ -41,10 +41,11 @@ def cited_keys(text: str) -> set[str]:
     return keys
 
 
-def _markdown_files(root: Path):
-    """The .md files under root. Hidden files and folders are left out; links to folders are not followed."""
+def _markdown_files(root: Path, recursive: bool = True):
+    """The .md files under root (only those in root itself when recursive is False). Hidden files and
+    folders are left out; links to folders are not followed."""
     for folder, dirs, files in os.walk(root):
-        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        dirs[:] = [d for d in dirs if not d.startswith(".")] if recursive else []
         for name in files:
             if name.endswith(".md") and not name.startswith("."):
                 yield Path(folder) / name
@@ -79,13 +80,15 @@ def _check(vault: Path) -> None:
 
 
 def literature_keys(vault: Path | None) -> set[str]:
-    """The keys of the literature notes in Literature/: the file name and the frontmatter citekey."""
+    """The keys of the literature notes in Literature/: the file name and the frontmatter citekey.
+    In a flat folder the literature notes are in the root, next to the user's own notes: only the
+    root's files are read, not its subfolders (often a whole Obsidian vault)."""
     if not vault:
         return set()
     _check(vault)
     folder = dir_path(Path(vault), "Literature")
     keys: set[str] = set()
-    for path in _markdown_files(folder):
+    for path in _markdown_files(folder, recursive=layout_style(Path(vault)) != "flat"):
         keys.add(unicodedata.normalize("NFC", path.stem))
         key = _frontmatter_key(_read(path))
         if key:

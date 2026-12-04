@@ -6,7 +6,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from .layout import dir_path, note_name, settings_path
+from .layout import note_path, settings_path
 
 
 def _path(value: str | None) -> Path | None:
@@ -54,7 +54,7 @@ class Settings:
     def queue_path(self) -> Path | None:
         if not self.vault:
             return None
-        return dir_path(self.vault, "Inbox") / f"{note_name(self.vault, 'Zotero import queue')}.md"
+        return note_path(self.vault, "Inbox", "Zotero import queue")
 
     @classmethod
     def from_env(cls) -> "Settings":

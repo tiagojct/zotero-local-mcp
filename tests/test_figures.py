@@ -102,3 +102,30 @@ async def test_no_caption_no_pdf(setup, fake):
         await lib.get_figure("AAAA1111", "Figure 9")
     with pytest.raises(ZoteroError, match="no PDF"):
         await lib.get_figure("BBBB2222", "Figure 1")
+
+
+async def test_flat_figure(fake, tmp_path: Path):
+    import json
+    pdf = tmp_path / "Smith 2021.pdf"
+    make_pdf(pdf)
+    fake.add_item(key="PDF00001", itemType="attachment", parentItem="AAAA1111", contentType="application/pdf",
+                  linkMode="imported_file", title="Smith 2021.pdf", _file=str(pdf))
+    for case, app in (("set", {"attachmentFolderPath": "Attachments"}), ("none", None),
+                      ("space", {"attachmentFolderPath": "My files"})):
+        vault = tmp_path / case
+        vault.mkdir()
+        (vault / "subsub-agent.md").write_text("x", encoding="utf-8")
+        if app is not None:
+            (vault / ".obsidian").mkdir()
+            (vault / ".obsidian" / "app.json").write_text(json.dumps(app), encoding="utf-8")
+        settings = Settings(api_url="http://127.0.0.1:23119/api", vocab_path=tmp_path / "v.md", marker="_agent",
+                            state_dir=tmp_path / "state", auth_timeout=5, vault=vault)
+        lib = Library(settings, LocalZotero(settings.api_url, settings.state_dir, 5, transport=fake.transport()))
+        out = await lib.get_figure("AAAA1111", "Figure 1")
+        file = Path(out["image"]).name
+        sub = app["attachmentFolderPath"] if app else ""
+        assert (vault / sub / file).read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+        assert out["image"] == (f"{sub}/{file}" if sub else file)
+        assert out["markdown"].startswith("![Figure 1. A blue box for the test.](")
+        assert out["markdown"].endswith(f"]({out['image'].replace(' ', '%20')})")
+        assert not (vault / "Literature").exists()
