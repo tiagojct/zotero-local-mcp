@@ -18,6 +18,7 @@ import datetime as dt
 
 import html
 import re
+import tempfile
 from collections import Counter
 from pathlib import Path
 from typing import Any, Callable
@@ -51,6 +52,27 @@ class Skip(Exception):
 
 
 # ---------------------------------------------------------------- helpers
+
+
+def _keep_figure(target: Path, data: bytes) -> Path:
+    """Write a figure into a folder of the user's (the attachment folder of a flat vault) without
+    replacing a file: target, else target-2, target-3, ...: the first name that is free, or that holds
+    the same bytes (the same figure again; then nothing is written). Links and folders are skipped."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    n = 1
+    while True:
+        name = target if n == 1 else target.with_name(f"{target.stem}-{n}{target.suffix}")
+        if name.is_symlink() or name.exists():
+            if not name.is_symlink() and name.is_file() and name.read_bytes() == data:
+                return name
+        else:
+            try:
+                with open(name, "xb") as f:  # x: never over a file made since the check
+                    f.write(data)
+                return name
+            except FileExistsError:
+                continue
+        n += 1
 
 def ttype(t: dict) -> int:
     return int(t.get("type") or 0)
@@ -473,13 +495,19 @@ class Library:
         name = re.sub(r"[^\w-]+", "-", current_key(owner["data"]) or owner["key"]).strip("-")
         file = f"{name}-{kind}-{number}.png"
         if layout_style(self.s.vault) == "flat":
-            # The vault's attachment folder; the note is in the root, so the link is the path from the root.
-            rel = (attachment_dir(self.s.vault) / file).relative_to(self.s.vault).as_posix()
+            # The vault's attachment folder is the user's: the image is cut out first, then written
+            # under a name that holds no other file (_keep_figure).
+            with tempfile.TemporaryDirectory() as tmp:
+                out = await asyncio.to_thread(figures.extract, path, label, Path(tmp) / file)
+                data = (Path(tmp) / file).read_bytes()
+            target = await asyncio.to_thread(_keep_figure, attachment_dir(self.s.vault) / file, data)
+            # The note is in the root, so the link is the path from the root.
+            rel = target.relative_to(self.s.vault).as_posix()
             link = rel.replace(" ", "%20")  # a Markdown link stops at a space
         else:
             rel = f"Literature/figures/{file}"
             link = f"figures/{file}"  # from a note in Literature/, the image is in figures/
-        out = await asyncio.to_thread(figures.extract, path, label, self.s.vault / rel)
+            out = await asyncio.to_thread(figures.extract, path, label, self.s.vault / rel)
         alt = re.sub(r"[\[\]\n]+", " ", out["caption"])[:150]
         return {
             "key": owner["key"], "attachment": att["key"], "label": label, "image": rel, **out,

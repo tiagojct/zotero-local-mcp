@@ -129,3 +129,36 @@ async def test_flat_figure(fake, tmp_path: Path):
         assert out["markdown"].startswith("![Figure 1. A blue box for the test.](")
         assert out["markdown"].endswith(f"]({out['image'].replace(' ', '%20')})")
         assert not (vault / "Literature").exists()
+
+
+async def test_flat_figure_never_replaces_a_file(fake, tmp_path: Path):
+    """In a flat vault the attachment folder is the user's: an existing image with the figure's name
+    stays; the figure goes to name-2.png (then -3), and the same figure again reuses its own file."""
+    import json
+    pdf = tmp_path / "Smith 2021.pdf"
+    make_pdf(pdf)
+    fake.add_item(key="PDF00001", itemType="attachment", parentItem="AAAA1111", contentType="application/pdf",
+                  linkMode="imported_file", title="Smith 2021.pdf", _file=str(pdf))
+    vault = tmp_path / "flat"
+    (vault / ".obsidian").mkdir(parents=True)
+    (vault / ".obsidian" / "app.json").write_text(json.dumps({"attachmentFolderPath": "Attachments"}), encoding="utf-8")
+    (vault / "subsub-agent.md").write_text("x", encoding="utf-8")
+    settings = Settings(api_url="http://127.0.0.1:23119/api", vocab_path=tmp_path / "v.md", marker="_agent",
+                        state_dir=tmp_path / "state", auth_timeout=5, vault=vault)
+    lib = Library(settings, LocalZotero(settings.api_url, settings.state_dir, 5, transport=fake.transport()))
+    first = await lib.get_figure("AAAA1111", "Figure 1")
+    name = Path(first["image"]).name
+    (vault / "Attachments" / name).write_bytes(b"the user's own image")
+    out = await lib.get_figure("AAAA1111", "Figure 1")
+    assert (vault / "Attachments" / name).read_bytes() == b"the user's own image", "the user's image stays"
+    second = name.replace(".png", "-2.png")
+    assert out["image"] == f"Attachments/{second}"
+    assert out["markdown"].endswith(f"](Attachments/{second})"), "the link names the file written"
+    assert (vault / "Attachments" / second).read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    again = await lib.get_figure("AAAA1111", "Figure 1")
+    assert again["image"] == f"Attachments/{second}", "the same bytes: the file is reused"
+    (vault / "Attachments" / second).write_bytes(b"changed by the user")
+    third = await lib.get_figure("AAAA1111", "Figure 1")
+    assert third["image"] == f"Attachments/{name.replace('.png', '-3.png')}"
+    assert (vault / "Attachments" / second).read_bytes() == b"changed by the user"
+    assert sorted(p.name for p in (vault / "Attachments").iterdir()) == sorted([name, second, name.replace(".png", "-3.png")])
